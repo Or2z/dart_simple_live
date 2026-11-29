@@ -1,0 +1,67 @@
+name: Build Simple Live for macOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+    paths:
+      - '.github/workflows/macos-release.yml'
+      - 'simple_live_app/**'
+      - 'simple_live_core/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build macOS (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: Intel-x86_64
+            runner: macos-15-intel
+          - arch: Apple-Silicon-arm64
+            runner: macos-15-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.3'
+          cache: true
+
+      - name: Enable macOS desktop
+        run: flutter config --enable-macos-desktop
+
+      - name: Restore Flutter packages
+        working-directory: simple_live_app
+        run: flutter pub get
+
+      - name: Install packaging tools
+        run: |
+          npm install -g appdmg
+          dart pub global activate flutter_distributor
+
+      - name: Build DMG and ZIP
+        working-directory: simple_live_app
+        run: flutter_distributor package --platform macos --targets dmg,zip --skip-clean
+
+      - name: Show generated packages
+        run: find simple_live_app/build/dist -maxdepth 3 -type f -print
+
+      - name: Upload macOS installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Simple-Live-macOS-${{ matrix.arch }}
+          path: |
+            simple_live_app/build/dist/**/*.dmg
+            simple_live_app/build/dist/**/*.zip
+          if-no-files-found: error
+          retention-days: 30
