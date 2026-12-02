@@ -1,0 +1,113 @@
+name: Build Simple Live for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+    paths:
+      - '.github/workflows/windows-release.yml'
+      - 'simple_live_app/**'
+      - 'simple_live_core/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows x64
+    runs-on: windows-2022
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.3'
+          channel: stable
+          cache: true
+
+      - name: Enable Windows desktop
+        run: flutter config --enable-windows-desktop
+
+      - name: Restore Flutter packages
+        working-directory: simple_live_app
+        run: flutter pub get
+
+      - name: Build Windows x64
+        working-directory: simple_live_app
+        run: flutter build windows --release
+
+      - name: Prepare portable ZIP
+        shell: pwsh
+        run: |
+          $buildDir = "simple_live_app/build/windows/x64/runner/Release"
+          if (!(Test-Path "$buildDir/simple_live_app.exe")) {
+            throw "Build output simple_live_app.exe was not found."
+          }
+          Compress-Archive -Path "$buildDir/*" -DestinationPath "Simple-Live-Windows-x64-Portable.zip" -Force
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $iss = @'
+          #define MyAppName "Simple Live"
+          #define MyAppVersion "1.11.4"
+          #define MyAppExeName "simple_live_app.exe"
+          #define BuildDir "simple_live_app/build/windows/x64/runner/Release"
+
+          [Setup]
+          AppId={{7A5E8A19-5D4B-4D13-9B38-5E6F3D8A11C2}
+          AppName={#MyAppName}
+          AppVersion={#MyAppVersion}
+          AppPublisher=Simple Live
+          DefaultDirName={autopf}\Simple Live
+          DefaultGroupName=Simple Live
+          ArchitecturesAllowed=x64
+          ArchitecturesInstallIn64BitMode=x64
+          OutputDir=.
+          OutputBaseFilename=Simple-Live-Windows-x64-Setup
+          Compression=lzma2
+          SolidCompression=yes
+          WizardStyle=modern
+          UninstallDisplayIcon={app}\{#MyAppExeName}
+
+          [Tasks]
+          Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
+
+          [Files]
+          Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+          [Icons]
+          Name: "{group}\Simple Live"; Filename: "{app}\{#MyAppExeName}"
+          Name: "{autodesktop}\Simple Live"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+          [Run]
+          Filename: "{app}\{#MyAppExeName}"; Description: "Launch Simple Live"; Flags: postinstall nowait skipifsilent
+          '@
+          Set-Content -Path "simple-live-windows.iss" -Value $iss -Encoding UTF8
+          $iscc = "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found at $iscc" }
+          & $iscc "simple-live-windows.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Show generated packages
+        shell: pwsh
+        run: |
+          Get-Item "Simple-Live-Windows-x64-Portable.zip", "Simple-Live-Windows-x64-Setup.exe" | Format-Table Name,Length
+
+      - name: Upload Windows packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: Simple-Live-Windows-x64
+          path: |
+            Simple-Live-Windows-x64-Portable.zip
+            Simple-Live-Windows-x64-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
