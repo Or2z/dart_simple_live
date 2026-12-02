@@ -92,7 +92,7 @@ jobs:
           Filename: "{app}\{#MyAppExeName}"; Description: "Launch Simple Live"; Flags: postinstall nowait skipifsilent
           '@
           Set-Content -Path "simple-live-windows.iss" -Value $iss -Encoding UTF8
-          $iscc = "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
           if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found at $iscc" }
           & $iscc "simple-live-windows.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
